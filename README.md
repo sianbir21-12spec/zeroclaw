@@ -1,66 +1,67 @@
-# ZeroClaw on Render (free tier)
+# ZeroClaw on Render
 
-This packages [ZeroClaw](https://github.com/zeroclaw-labs/zeroclaw) — a tiny Rust AI agent
-runtime — to deploy on Render's free web service tier, using OpenRouter as the LLM provider.
+Deploy a lightweight ZeroClaw gateway on Render and use OpenRouter as its model provider.
 
-## What this does differently from a plain `git clone`
+## What this repository does
 
-ZeroClaw's gateway **refuses to bind to `0.0.0.0` by default** for security — it only listens
-on `127.0.0.1` unless `allow_public_bind = true` is explicitly set in its config. Since Render's
-proxy needs your app listening on `0.0.0.0:$PORT`, the `entrypoint.sh` script here generates
-`config.toml` at container startup (not build time) from environment variables, so:
+- Builds ZeroClaw from a pinned upstream commit, rather than silently tracking upstream changes on every deployment.
+- Creates a ZeroClaw v4 configuration at container startup.
+- Reads the Render-provided PORT and binds the gateway to 0.0.0.0, as required for a Render web service.
+- Keeps the OpenRouter key in Render's environment settings. The entrypoint bridges it into ZeroClaw's typed provider configuration; the key is not written into config.toml.
+- Enables gateway pairing (require_pairing = true) so public network reachability does not mean unauthenticated access to the agent API.
 
-- You can change your API key or model later by just editing the Render env var and
-  restarting — no rebuild needed.
-- The gateway binds publicly, as Render requires, with `allow_public_bind = true` set
-  intentionally (this is safe here because Render's own network layer is what's actually
-  exposed to the internet, same as any other Render web service).
+## Deploy or repair the Render service
 
-## Deploying to Render
+1. In Render, open the existing zeroclaw Web Service (or create a Docker Web Service connected to this repository).
+2. Confirm the branch is main and the Dockerfile path is ./Dockerfile.
+3. Select the Free instance if you are testing within the free-tier memory limit.
+4. Open Environment and add:
+   - OPENROUTER_API_KEY: your OpenRouter API key.
+   - ZEROCLAW_MODEL (optional): an OpenRouter model ID. Defaults to openrouter/auto.
+5. Save changes and deploy the latest commit.
 
-1. Push this folder to a new GitHub repo.
-2. On [render.com](https://render.com), click **New > Web Service**, connect the repo.
-   Render will detect the `Dockerfile` automatically.
-3. Set **Instance Type** to **Free**.
-4. Under **Environment**, add:
-   - `OPENROUTER_API_KEY` — your key from openrouter.ai/keys (starts with `sk-or-v1-...`)
-   - `ZEROCLAW_MODEL` (optional) — defaults to `openrouter/auto`; set to a specific model
-     id from openrouter.ai/models if you want to pin one instead
-5. Click **Deploy Web Service**.
+Do not paste the API key into source files, commit it to GitHub, or share it in chat. Render supplies PORT automatically; do not hard-code it in the Environment settings.
 
-Render sets `PORT` automatically — the entrypoint script picks it up, so you don't need to
-set it yourself.
+## Health check
 
-## Verifying it's alive
+Set the Render service's Health Check Path to:
 
-Once deployed, your Render URL should respond at `/health` (per ZeroClaw's own gateway
-health endpoint). Render's dashboard will also show the service as "Live" once the gateway
-starts successfully — check the Logs tab for a line like:
+~~~
+/health
+~~~
 
-```
-Starting ZeroClaw — provider=openrouter model=openrouter/auto port=10000
-```
+ZeroClaw documents /health as its public component-liveness endpoint. Detailed diagnostics are available through authenticated routes.
 
-If it crash-loops instead, the most likely cause is `OPENROUTER_API_KEY` missing or invalid
-— check the Logs tab for the exact error.
+After deployment, open:
 
-## What this does NOT include yet
+~~~
+https://YOUR-RENDER-SERVICE.onrender.com/health
+~~~
 
-- **No messaging channels** (Telegram, Discord, etc.) are wired up — this just runs the bare
-  gateway so you can confirm the LLM connection works. Per your earlier choice, we're
-  deferring OmniRoute and channel setup until this base is confirmed working.
-- **No persistent memory/workspace across restarts** — Render's free tier has no attached
-  disk, so `/zeroclaw-data/workspace` resets whenever the service restarts or spins down
-  from inactivity. Fine for testing; something to revisit before relying on this long-term.
-- **Pairing/security model** — ZeroClaw's docs describe a pairing system and allowlists for
-  channels and tool access. Since no channels are connected yet, this isn't yet relevant, but
-  worth reading `docs/ops/network-deployment.html` in the official docs before adding any
-  (e.g. Telegram) later, so you understand what `allow_public_bind` and pairing actually
-  protect against.
+A successful response confirms that the gateway's liveness endpoint is responding. It does not, by itself, prove that an OpenRouter model request succeeds. Check Render Logs for the startup line and then test a model request through an authenticated, paired client.
 
-## Next steps (once this is confirmed working)
+## Configuration and security notes
 
-- Add a messaging channel (Telegram, per your earlier plan) by switching the start command
-  from `zeroclaw gateway` to `zeroclaw daemon` and adding `TELEGRAM_BOT_TOKEN`.
-- Revisit OmniRoute later if you want multi-provider fallback — on a paid Render tier or a
-  small VPS, since it needs more RAM than the free tier offers.
+- The config uses ZeroClaw schema version 4 and the current provider layout: [providers.models.openrouter.default].
+- OPENROUTER_API_KEY is mapped to ZEROCLAW_providers__models__openrouter__default__api_key, following ZeroClaw's documented environment override convention.
+- The gateway listens on the Render port and keeps pairing enabled. Do not disable pairing on a publicly reachable service.
+- The container image is built from a pinned ZeroClaw source revision. To upgrade ZeroClaw, intentionally update ZEROCLAW_REF in the Dockerfile and redeploy.
+- Render Free does not provide a persistent disk by default. Local workspace and agent data may be lost when the service restarts or spins down. Do not rely on this deployment for durable memory.
+
+## Current scope
+
+This deployment starts the ZeroClaw gateway only. Telegram and other messaging channels, an ESP32 relay, and a custom live dashboard are not configured yet. Add those only after the base gateway is healthy and pairing is tested.
+
+## Troubleshooting
+
+### Container exits with OPENROUTER_API_KEY missing
+
+Add OPENROUTER_API_KEY in Render → service → Environment, save, and redeploy.
+
+### Build fails during Cargo compilation
+
+Check the build log for the first compiler error. The Dockerfile pins an upstream revision and uses the current Rust toolchain image; avoid changing the Rust version to an older fixed tag because current ZeroClaw may require a newer compiler.
+
+### Health endpoint responds but model requests fail
+
+Check that the key is valid, that the selected model ID is available to your OpenRouter account, and that the paired client is sending the required gateway authorization. The public health endpoint is not a model-provider test.
