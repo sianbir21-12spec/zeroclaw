@@ -1,5 +1,5 @@
 # ---- Stage 1: build the static Rust binary ----
-FROM rust:1.85-slim AS builder
+FROM rust:slim AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config libssl-dev git ca-certificates \
