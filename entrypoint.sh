@@ -9,25 +9,33 @@ PORT="${PORT:-3000}"
 CONFIG_DIR="/zeroclaw-data/.zeroclaw"
 CONFIG_FILE="$CONFIG_DIR/config.toml"
 
-mkdir -p "$CONFIG_DIR"
+mkdir -p "$CONFIG_DIR" /zeroclaw-data/data /zeroclaw-data/workspace
 
-# Regenerated on every boot from env vars set in Render's dashboard.
-# Render's free tier has no persistent disk, so baking config at build
-# time would mean rebuilding the image to change the key or model --
-# writing it at startup means changing an env var and restarting is enough.
-cat > "$CONFIG_FILE" <<EOF
-workspace_dir = "/zeroclaw-data/workspace"
-config_path = "$CONFIG_FILE"
-api_key = "$OPENROUTER_API_KEY"
-default_provider = "openrouter"
-default_model = "$MODEL"
-default_temperature = 0.7
+cat > "$CONFIG_FILE" <<CONFIG_EOF
+schema_version = 4
 
 [gateway]
 port = $PORT
 host = "0.0.0.0"
 allow_public_bind = true
-EOF
+require_pairing = false
 
-echo "Starting ZeroClaw — provider=openrouter model=$MODEL port=$PORT"
+[providers.models.openrouter.default]
+api_key = "$OPENROUTER_API_KEY"
+model = "$MODEL"
+temperature = 0.7
+
+[agents.default]
+model_provider = "openrouter.default"
+risk_profile = "default"
+runtime_profile = "default"
+
+[runtime_profiles.default]
+
+[risk_profiles.default]
+level = "supervised"
+auto_approve = ["file_read", "file_write", "file_edit", "memory_recall", "memory_store", "web_search_tool", "web_fetch", "calculator", "glob_search", "content_search", "image_info", "weather"]
+CONFIG_EOF
+
+echo "Starting ZeroClaw — provider=openrouter model=$MODEL port=$PORT (pairing disabled)"
 exec zeroclaw "$@"
