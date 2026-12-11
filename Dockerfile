@@ -33,4 +33,4 @@ USER 65534:65534
 EXPOSE 3000
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["gateway"]
+CMD ["daemon"]
